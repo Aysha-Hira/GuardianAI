@@ -5,7 +5,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-ENABLE_CONVLSTM = os.getenv("ENABLE_CONVLSTM", "1").strip().lower() in {
+# The bundled reconstruction model is useful for experiments, but it is not an
+# action classifier. In a busy hall, ordinary sitting, standing, and lighting
+# changes can otherwise be reported as suspicious. Keep production monitoring
+# quiet by default; an administrator can explicitly opt in after calibrating a
+# model for the installed camera by setting ENABLE_CONVLSTM=1.
+ENABLE_CONVLSTM = os.getenv("ENABLE_CONVLSTM", "0").strip().lower() in {
     "1",
     "true",
     "yes",

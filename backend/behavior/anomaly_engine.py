@@ -61,7 +61,9 @@ class BehaviorAnomalyEngine:
         self._lock = threading.Lock()
         self._channels: dict[str, _ChannelState] = {}
         self._model: ConvLSTMAutoencoder | None = None
-        self._device = torch.device("cpu")
+        from inference_device import torch_device_string
+
+        self._device = torch.device(torch_device_string())
         self._global_threshold = 0.05
         self._loaded = False
         self._enabled = ENABLE_CONVLSTM

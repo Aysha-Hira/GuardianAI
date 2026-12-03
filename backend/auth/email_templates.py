@@ -257,14 +257,14 @@ def render_signin_code_email(*, code: str, ttl_minutes: int, purpose: str) -> tu
     return plain, html
 
 
-def render_invitation_email(*, accept_url: str, inviter: str, role_label: str, ttl_hours: int) -> tuple[str, str]:
+def render_invitation_email(*, code: str, email: str, accept_url: str, inviter: str, role_label: str, ttl_hours: int) -> tuple[str, str]:
     days = max(1, round(ttl_hours / 24))
     body_html = f"""
     <p style="margin:0 0 18px;text-align:center;font-size:14px;line-height:1.6;">
       <font color="{C_SUB}"><span style="color:{C_SUB};"><strong style="color:{C_LABEL};">{escape(inviter)}</strong> invited you to join the Guardian AI security team as
       <strong style="color:{C_ACCENT};">{escape(role_label)}</strong>.</span></font>
     </p>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="{C_CARD}" style="margin-bottom:20px;{_cell_bg(C_CARD)}">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="{C_CARD}" style="margin-bottom:18px;{_cell_bg(C_CARD)}">
       <tr>
         <td align="center" bgcolor="{C_CARD}" style="{_cell_bg(C_CARD)}">
           <a href="{escape(accept_url)}" style="display:inline-block;padding:13px 28px;border-radius:10px;border:2px solid {C_ACCENT_BORDER};{_cell_bg(C_SURFACE)}text-decoration:none;">
@@ -273,26 +273,39 @@ def render_invitation_email(*, accept_url: str, inviter: str, role_label: str, t
         </td>
       </tr>
     </table>
-    <p style="margin:0 0 14px;text-align:center;font-size:12px;line-height:1.55;">
-      <font color="{C_MUTED}"><span style="color:{C_MUTED};">Or copy this link:</span></font><br/>
-      <a href="{escape(accept_url)}" style="color:{C_INFO};word-break:break-all;">
-        <font color="{C_INFO}"><span style="color:{C_INFO};">{escape(accept_url)}</span></font>
-      </a>
+    <p style="margin:0 0 8px;text-align:center;font-size:12px;">
+      <font color="{C_MUTED}"><span style="color:{C_MUTED};">The button opens the sign-up page with your email and code filled in. Your invite code:</span></font>
     </p>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="{C_INPUT}" style="border-radius:10px;border:2px solid {C_BORDER};{_cell_bg(C_INPUT)}">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" bgcolor="{C_CARD}" style="margin:0 auto 18px;{_cell_bg(C_CARD)}">
+      <tr>
+        <td align="center" bgcolor="{C_INPUT}" style="padding:14px 26px;border-radius:10px;border:2px solid {C_BORDER_LIGHT};{_cell_bg(C_INPUT)}">
+          <font color="{C_ACCENT}"><span style="font-family:Menlo,Monaco,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:4px;color:{C_ACCENT};">{escape(code)}</span></font>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="{C_INPUT}" style="margin-bottom:14px;border-radius:10px;border:2px solid {C_BORDER};{_cell_bg(C_INPUT)}">
       <tr>
         <td bgcolor="{C_INPUT}" style="padding:12px 14px;{_cell_bg(C_INPUT)}">
-          <p style="margin:0;font-size:12px;line-height:1.5;">
-            <font color="{C_WARNING}"><span style="color:{C_WARNING};"><strong>⏱ Valid for {days} day{'s' if days != 1 else ''}</strong></span></font>
-            <font color="{C_SUB}"><span style="color:{C_SUB};"> — you will choose your name and password when you accept.</span></font>
+          <p style="margin:0;font-size:13px;line-height:1.7;">
+            <font color="{C_SUB}"><span style="color:{C_SUB};">
+            If the button does not work: open Guardian AI, choose <strong style="color:{C_LABEL};">Sign up</strong>, then <strong style="color:{C_LABEL};">Operator</strong>,
+            and enter your email <strong style="color:{C_LABEL};">{escape(email)}</strong> and the code above.
+            Your account is created when you finish signing up.</span></font>
           </p>
         </td>
       </tr>
     </table>
+    <p style="margin:0;text-align:center;font-size:12px;">
+      <font color="{C_WARNING}"><span style="color:{C_WARNING};"><strong>Valid for {days} day{'s' if days != 1 else ''}</strong> and can be used once.</span></font>
+    </p>
     """
     plain = (
         f"{inviter} invited you to join Guardian AI as {role_label}.\n\n"
-        f"Accept the invitation:\n{accept_url}\n\nValid for {days} day(s).\n"
+        f"Accept the invitation: {accept_url}\n\n"
+        f"Your invite code: {code}\n\n"
+        f"If the link does not work, open Guardian AI, choose Sign up, then Operator,\n"
+        f"and enter your email ({email}) and the code above.\n\n"
+        f"Valid for {days} day(s) and can be used once.\n"
     )
     html = _base_shell(
         preheader=f"{inviter} invited you to Guardian AI",

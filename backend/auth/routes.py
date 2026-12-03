@@ -26,7 +26,7 @@ from auth.database import db_session
 from auth.dependencies import get_current_user
 from auth.models import User
 from auth.rbac import ROLE_ADMIN, ROLE_PERMISSIONS, require_admin
-from auth.email import send_invitation_email
+from auth.email import invitation_link, send_invitation_email
 from auth.security import hash_password
 from auth.config import AUTH_DEV_CODES
 from auth import team as team_service
@@ -51,28 +51,19 @@ from auth.schemas import (
     AcceptInviteRequest,
     UserPublic,
     VerifyEmailRequest,
-    TotpConfirmRequest,
-    TotpSetupResponse,
-    TotpVerifyRequest,
 )
 from auth.service import (
     _bump_token_version,
+    _issue_token,
     normalize_email,
     change_password,
     confirm_mfa_enable,
-    confirm_totp_enable,
     disable_mfa,
-    disable_totp,
-    finish_totp_login,
     finish_mfa_login,
     get_user_by_id,
     resend_mfa_login,
     start_mfa_enable,
-    start_totp_setup_login,
-    start_totp_enable,
-    start_totp_login,
-    setup_totp_for_ticket,
-    finish_totp_setup_login,
+    start_mfa_login,
     forgot_password,
     login_user,
     register_user,
@@ -81,8 +72,6 @@ from auth.service import (
     update_profile,
     user_public,
     verify_email,
-    send_email_login_code,
-    finish_email_login,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -90,16 +79,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _limit_register = Depends(
     rate_limit_dependency("register", RATE_REGISTER_MAX, RATE_REGISTER_WINDOW)
 )
-_limit_login = Depends(rate_limit_dependency(
-    "login", RATE_LOGIN_MAX, RATE_LOGIN_WINDOW))
-_limit_verify = Depends(rate_limit_dependency(
-    "verify", RATE_VERIFY_MAX, RATE_VERIFY_WINDOW))
-_limit_resend = Depends(rate_limit_dependency(
-    "resend", RATE_RESEND_MAX, RATE_RESEND_WINDOW))
-_limit_forgot = Depends(rate_limit_dependency(
-    "forgot", RATE_FORGOT_MAX, RATE_FORGOT_WINDOW))
-_limit_reset = Depends(rate_limit_dependency(
-    "reset", RATE_FORGOT_MAX, RATE_FORGOT_WINDOW))
+_limit_login = Depends(rate_limit_dependency("login", RATE_LOGIN_MAX, RATE_LOGIN_WINDOW))
+_limit_verify = Depends(rate_limit_dependency("verify", RATE_VERIFY_MAX, RATE_VERIFY_WINDOW))
+_limit_resend = Depends(rate_limit_dependency("resend", RATE_RESEND_MAX, RATE_RESEND_WINDOW))
+_limit_forgot = Depends(rate_limit_dependency("forgot", RATE_FORGOT_MAX, RATE_FORGOT_WINDOW))
+_limit_reset = Depends(rate_limit_dependency("reset", RATE_FORGOT_MAX, RATE_FORGOT_WINDOW))
 
 
 @router.post("/register", dependencies=[_limit_register])
@@ -127,89 +111,19 @@ def _mask_email(email: str) -> str:
 
 @router.post("/login", dependencies=[_limit_login])
 async def login(payload: LoginRequest, db: Session = Depends(db_session)):
-    user, _ = login_user(db, email=str(payload.email),
-                         password=payload.password)
-    return _totp_challenge_response(db, user)
-
-
-def _totp_challenge_response(db: Session, user: User) -> JSONResponse:
-    if user.totp_enabled and user.totp_secret:
-        ticket, _ = start_totp_login(db, user)
-        method = "totp"
-    else:
-        if user.totp_enabled:
-            user.totp_enabled = False
-            db.flush()
-        ticket = start_totp_setup_login(db, user)
-        method = "totp_setup"
-    response = JSONResponse(
-        {"ok": True, "mfa_required": True, "method": method, "ticket": ticket})
-    clear_auth_cookies(response)
-    return response
-
-
-@router.post("/login/email/send", dependencies=[_limit_resend])
-async def login_email_send(payload: MfaTicketRequest, db: Session = Depends(db_session)):
-    email, dev_code = send_email_login_code(db, payload.ticket)
-    body: dict = {"ok": True, "sent_to": _mask_email(email)}
-    if dev_code:
-        body["dev_code"] = dev_code
-    return JSONResponse(body)
-
-
-@router.post("/login/email/verify", dependencies=[_limit_verify])
-async def login_email_verify(payload: TotpVerifyRequest, db: Session = Depends(db_session)):
-    user, token = finish_email_login(db, payload.ticket, payload.code)
-    return _session_response(user, token, remember=payload.remember)
-
-
-@router.post("/login/totp/setup", dependencies=[_limit_verify], response_model=TotpSetupResponse)
-async def login_totp_setup(payload: MfaTicketRequest, db: Session = Depends(db_session)):
-    return setup_totp_for_ticket(db, payload.ticket)
-
-
-@router.post("/login/totp/enable", dependencies=[_limit_verify])
-async def login_totp_enable(payload: TotpVerifyRequest, db: Session = Depends(db_session)):
-    user, token = finish_totp_setup_login(db, payload.ticket, payload.code)
-    return _session_response(user, token, remember=payload.remember)
-
-
-@router.post("/totp/setup", dependencies=[_limit_resend], response_model=TotpSetupResponse)
-async def totp_setup(user: User = Depends(get_current_user), db: Session = Depends(db_session)):
-    return start_totp_enable(db, user)
-
-
-@router.post("/totp/enable", dependencies=[_limit_verify])
-async def totp_enable(
-    payload: TotpConfirmRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(db_session),
-):
-    updated = confirm_totp_enable(db, user, payload.code)
-    return JSONResponse({"ok": True, "user": user_public(updated).model_dump()})
-
-
-@router.post("/totp/disable", dependencies=[_limit_verify])
-async def totp_disable(
-    payload: MfaDisableRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(db_session),
-):
-    updated = disable_totp(db, user, payload.password)
-    return JSONResponse({"ok": True, "user": user_public(updated).model_dump()})
-
-
-@router.post("/login/totp", dependencies=[_limit_verify])
-async def login_totp(payload: TotpVerifyRequest, db: Session = Depends(db_session)):
-    user, token = finish_totp_login(
-        db, payload.ticket, payload.code, payload.remember)
+    user, token = login_user(db, email=str(payload.email), password=payload.password)
+    if user.mfa_enabled:
+        ticket, dev_code = start_mfa_login(db, user)
+        body: dict = {"ok": True, "mfa_required": True, "ticket": ticket, "sent_to": _mask_email(user.email)}
+        if dev_code:
+            body["dev_code"] = dev_code
+        return JSONResponse(body)
     return _session_response(user, token, remember=payload.remember)
 
 
 @router.post("/login/mfa", dependencies=[_limit_verify])
 async def login_mfa(payload: MfaLoginRequest, db: Session = Depends(db_session)):
-    user, token = finish_mfa_login(
-        db, ticket=payload.ticket, code=payload.code)
+    user, token = finish_mfa_login(db, ticket=payload.ticket, code=payload.code)
     return _session_response(user, token, remember=payload.remember)
 
 
@@ -245,13 +159,12 @@ async def mfa_disable(payload: MfaDisableRequest, user: User = Depends(get_curre
 
 @router.post("/verify-email", dependencies=[_limit_verify])
 async def verify(payload: VerifyEmailRequest, db: Session = Depends(db_session)):
-    user = verify_email(db, email=str(payload.email), code=payload.code)
-    return _totp_challenge_response(db, user)
+    user, token = verify_email(db, email=str(payload.email), code=payload.code)
+    return _session_response(user, token, remember=True)
 
 
 def _session_response(user: User, token: str, *, remember: bool) -> JSONResponse:
-    response = JSONResponse(
-        {"ok": True, "user": user_public(user).model_dump()})
+    response = JSONResponse({"ok": True, "user": user_public(user).model_dump()})
     set_auth_cookies(response, token, remember=remember)
     return response
 
@@ -320,8 +233,7 @@ async def change_pw(
     user: User = Depends(get_current_user),
     db: Session = Depends(db_session),
 ):
-    change_password(db, user, current=payload.current_password,
-                    new_password=payload.new_password)
+    change_password(db, user, current=payload.current_password, new_password=payload.new_password)
     return JSONResponse(MessageResponse(message="Password changed successfully.").model_dump())
 
 
@@ -354,17 +266,25 @@ async def update_user_role(
     if target is None:
         raise HTTPException(status_code=404, detail="User not found.")
     if target.id == admin.id:
-        raise HTTPException(
-            status_code=400, detail="You cannot change your own role.")
+        raise HTTPException(status_code=400, detail="You cannot change your own role.")
     if target.role == ROLE_ADMIN and payload.role != ROLE_ADMIN:
         admins = db.query(User).filter(User.role == ROLE_ADMIN).count()
         if admins <= 1:
-            raise HTTPException(
-                status_code=400, detail="At least one administrator is required.")
+            raise HTTPException(status_code=400, detail="At least one administrator is required.")
     target.role = payload.role
     db.commit()
     db.refresh(target)
     return JSONResponse({"ok": True, "user": _team_member(target)})
+
+
+@router.delete("/users/{user_id}")
+async def remove_user(user_id: str, admin: User = Depends(require_admin), db: Session = Depends(db_session)):
+    target = get_user_by_id(db, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    team_service.remove_member(db, admin=admin, target=target)
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 if not IS_PRODUCTION:
@@ -381,8 +301,7 @@ if not IS_PRODUCTION:
     @router.get("/email-preview/reset", response_class=HTMLResponse)
     async def preview_reset_email():
         sample_url = f"{APP_PUBLIC_URL}/reset-password?token=sample-token-preview-only"
-        _, html = render_password_reset_email(
-            reset_url=sample_url, ttl_minutes=RESET_TOKEN_TTL_MINUTES)
+        _, html = render_password_reset_email(reset_url=sample_url, ttl_minutes=RESET_TOKEN_TTL_MINUTES)
         return HTMLResponse(html)
 
     @router.get("/email-preview", response_class=HTMLResponse)
@@ -409,12 +328,16 @@ async def signup_info(db: Session = Depends(db_session)):
     return JSONResponse(team_service.signup_info(db))
 
 
-def _invite_response(inv, token: str, sent: bool, path: str) -> JSONResponse:
-    body: dict = {"ok": True, "email_sent": sent,
-                  "invitation": team_service.invitation_payload(inv)}
-    if not sent or AUTH_DEV_CODES:
-        body["invite_path"] = path
-    return JSONResponse(body)
+def _invite_response(inv, code: str, sent: bool) -> JSONResponse:
+    return JSONResponse(
+        {
+            "ok": True,
+            "email_sent": sent,
+            "code": code,
+            "link": invitation_link(inv.email, code),
+            "invitation": team_service.invitation_payload(inv),
+        }
+    )
 
 
 @router.get("/invitations")
@@ -430,13 +353,12 @@ async def list_invitations(admin: User = Depends(require_admin), db: Session = D
 
 @router.post("/invitations", dependencies=[_limit_resend])
 async def create_invitation(payload: InviteRequest, admin: User = Depends(require_admin), db: Session = Depends(db_session)):
-    inv, token = team_service.create_invitation(
+    inv, code = team_service.create_invitation(
         db, admin=admin, email=normalize_email(str(payload.email)), name=payload.name, role=payload.role
     )
     db.commit()
-    sent, path = send_invitation_email(
-        inv.email, token, inviter=admin.name, role=inv.role)
-    return _invite_response(inv, token, sent, path)
+    sent = send_invitation_email(inv.email, code, inviter=admin.name, role=inv.role)
+    return _invite_response(inv, code, sent)
 
 
 @router.post("/invitations/{invitation_id}/resend", dependencies=[_limit_resend])
@@ -444,11 +366,10 @@ async def resend_invitation(invitation_id: str, admin: User = Depends(require_ad
     inv = db.get(team_service.Invitation, invitation_id)
     if inv is None:
         raise HTTPException(status_code=404, detail="Invitation not found.")
-    token = team_service.refresh_invitation(db, inv)
+    code = team_service.refresh_invitation(db, inv)
     db.commit()
-    sent, path = send_invitation_email(
-        inv.email, token, inviter=admin.name, role=inv.role)
-    return _invite_response(inv, token, sent, path)
+    sent = send_invitation_email(inv.email, code, inviter=admin.name, role=inv.role)
+    return _invite_response(inv, code, sent)
 
 
 @router.delete("/invitations/{invitation_id}")
@@ -461,21 +382,15 @@ async def revoke_invitation(invitation_id: str, admin: User = Depends(require_ad
     return JSONResponse({"ok": True})
 
 
-@router.get("/invitations/lookup", dependencies=[_limit_verify])
-async def lookup_invitation(token: str, db: Session = Depends(db_session)):
-    inv = team_service.find_open_invitation(db, token)
-    return JSONResponse(
-        {"email": inv.email, "name": inv.name,
-            "role": inv.role, "invited_by": inv.invited_by_name}
-    )
-
-
 @router.post("/invitations/accept", dependencies=[_limit_verify])
 async def accept_invitation(payload: AcceptInviteRequest, db: Session = Depends(db_session)):
     user = team_service.accept_invitation(
-        db, token=payload.token, name=payload.name, password_hash=hash_password(
-            payload.password)
+        db,
+        email=normalize_email(str(payload.email)),
+        code=payload.code,
+        name=payload.name,
+        password_hash=hash_password(payload.password),
     )
     db.commit()
     db.refresh(user)
-    return _totp_challenge_response(db, user)
+    return _session_response(user, _issue_token(user), remember=True)

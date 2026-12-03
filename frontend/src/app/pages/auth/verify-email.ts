@@ -116,10 +116,7 @@ export class VerifyEmailPage {
     this.loading.set(true)
     try {
       await this.auth.verifyEmail(this.email, value)
-      await this.router.navigateByUrl('/authenticator', {
-        replaceUrl: true,
-        state: { from: '/' },
-      })
+      await this.router.navigate(['/'], { replaceUrl: true })
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Verification failed.')
       this.digits.set(Array(CODE_LENGTH).fill(''))

@@ -1,10 +1,3 @@
-from experiments.routes import router as multicam_router
-from sqlalchemy.orm import Session
-from auth.models import User
-from auth.dependencies import get_current_user
-from auth.database import db_session
-from subscriptions.routes import router as subscription_router, user_plan
-from watchlist.routes import router as watchlist_router
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,21 +10,27 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from media_service import (
+from camera_service import (
     INCIDENTS_DIR,
     PLAYBACK_COMPLETE,
     RECORDINGS_DIR,
     SNAPSHOTS_DIR,
-    media_service,
+    UPLOADS_DIR,
+    camera_service,
 )
 from auth import init_db
 from auth.config import IS_PRODUCTION, validate_security_config
 from auth.middleware import AuthMiddleware
 from auth.routes import router as auth_router
-from cameras import models as _camera_models
-from cameras.routes import router as camera_router
 
 validate_security_config()
+from watchlist.routes import router as watchlist_router
+from subscriptions.routes import router as subscription_router, user_plan
+from auth.database import db_session
+from auth.dependencies import get_current_user
+from auth.models import User
+from sqlalchemy.orm import Session
+from experiments.routes import router as multicam_router
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -65,11 +64,11 @@ async def lifespan(_app: FastAPI):
     deepface_client.probe()
     severity_scorer.load()
 
-    media_service.start()
+    camera_service.start()
     try:
         yield
     finally:
-        media_service.stop()
+        camera_service.stop()
 
 
 class TrailsSetting(BaseModel):
@@ -142,7 +141,6 @@ app.include_router(auth_router)
 app.include_router(watchlist_router)
 app.include_router(subscription_router)
 app.include_router(multicam_router)
-app.include_router(camera_router)
 
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
@@ -159,31 +157,30 @@ async def legacy_monitor(request: Request):
 
 @app.get("/status")
 async def status():
-    return JSONResponse(media_service.get_status())
+    return JSONResponse(camera_service.get_status())
 
 
 @app.get("/tracks")
 async def tracks():
-    return JSONResponse(media_service.get_tracks())
+    return JSONResponse(camera_service.get_tracks())
 
 
 @app.post("/settings/trails")
 async def set_trails(setting: TrailsSetting):
-    media_service.set_show_trails(setting.enabled)
+    camera_service.set_show_trails(setting.enabled)
     return JSONResponse({"ok": True, "show_trails": setting.enabled})
 
 
 @app.get("/settings")
 async def get_settings():
-    return JSONResponse(media_service.get_settings())
+    return JSONResponse(camera_service.get_settings())
 
 
 @app.post("/settings/loitering")
 async def set_loitering_threshold(payload: LoiteringThresholdPayload):
     try:
         return JSONResponse(
-            media_service.set_loitering_threshold(
-                payload.loitering_threshold_seconds)
+            camera_service.set_loitering_threshold(payload.loitering_threshold_seconds)
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -191,14 +188,14 @@ async def set_loitering_threshold(payload: LoiteringThresholdPayload):
 
 @app.get("/zone")
 async def get_zone():
-    zones = media_service.get_zones()
+    zones = camera_service.get_zones()
     return JSONResponse(
         {
             "restricted_zones": zones,
             "restricted_zone": zones[0] if zones else None,
             "restricted_zone_active": len(zones) > 0,
             "restricted_zone_label": f"Active ({len(zones)})" if zones else "Not Set",
-            "zone_source": media_service.get_status().get("zone_source"),
+            "zone_source": camera_service.get_status().get("zone_source"),
         }
     )
 
@@ -208,8 +205,7 @@ async def set_zone(payload: ZonesPayload):
     try:
         zone_dicts = [z.model_dump() for z in payload.zones]
         return JSONResponse(
-            media_service.set_zones(
-                zone_dicts, reset_states=payload.reset_states)
+            camera_service.set_zones(zone_dicts, reset_states=payload.reset_states)
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -217,27 +213,27 @@ async def set_zone(payload: ZonesPayload):
 
 @app.post("/zone/editing")
 async def set_zone_editing(payload: ZoneEditingPayload):
-    return JSONResponse(media_service.set_zones_editing(payload.active))
+    return JSONResponse(camera_service.set_zones_editing(payload.active))
 
 
 @app.delete("/zone")
 async def clear_zone():
-    return JSONResponse(media_service.clear_zones())
+    return JSONResponse(camera_service.clear_zones())
 
 
 @app.get("/zone/events")
 async def zone_events():
-    return JSONResponse(media_service.get_zone_events())
+    return JSONResponse(camera_service.get_zone_events())
 
 
 @app.get("/focus/status")
 async def focus_status():
-    return JSONResponse(media_service.get_focus_status())
+    return JSONResponse(camera_service.get_focus_status())
 
 
 @app.get("/focus/frame")
 async def focus_frame(slot: str | None = None):
-    jpeg = media_service.get_focus_jpeg(slot)
+    jpeg = camera_service.get_focus_jpeg(slot)
     if jpeg is None:
         return Response(status_code=204)
     return Response(content=jpeg, media_type="image/jpeg", headers=_NO_CACHE_HEADERS)
@@ -245,13 +241,13 @@ async def focus_frame(slot: str | None = None):
 
 @app.post("/focus/follow")
 async def focus_follow(payload: FollowTrackPayload):
-    return JSONResponse(media_service.follow_track(payload.track_id))
+    return JSONResponse(camera_service.follow_track(payload.track_id))
 
 
 @app.post("/focus/auto-lock")
 async def focus_auto_lock(payload: AutoFocusPayload):
     return JSONResponse(
-        media_service.lock_focus_auto(
+        camera_service.lock_focus_auto(
             payload.track_id, payload.event_type, payload.zone_index, payload.camera_id
         )
     )
@@ -259,13 +255,13 @@ async def focus_auto_lock(payload: AutoFocusPayload):
 
 @app.post("/focus/release")
 async def focus_release(slot: str | None = None):
-    return JSONResponse(media_service.release_focus(slot))
+    return JSONResponse(camera_service.release_focus(slot))
 
 
 @app.post("/focus/from-alert")
 async def focus_from_alert(payload: FocusFromAlertPayload):
     try:
-        return JSONResponse(media_service.focus_from_alert(payload.alert_id))
+        return JSONResponse(camera_service.focus_from_alert(payload.alert_id))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -296,7 +292,7 @@ async def list_alerts(
     event_type: str | None = None,
 ):
     return JSONResponse(
-        media_service.get_alerts(
+        camera_service.get_alerts(
             filter_preset=filter,
             status=status,
             severity=severity,
@@ -307,7 +303,7 @@ async def list_alerts(
 
 @app.delete("/alerts")
 async def delete_all_alerts():
-    return JSONResponse(media_service.clear_alerts())
+    return JSONResponse(camera_service.clear_alerts())
 
 
 @app.get("/alerts/evidence/{filename}")
@@ -339,21 +335,20 @@ async def record_start(user: User = Depends(get_current_user), db: Session = Dep
             status_code=402,
             detail="Recording is available on the Professional and Enterprise plans. Upgrade to start recording.",
         )
-    return JSONResponse(media_service.start_recording())
+    return JSONResponse(camera_service.start_recording())
 
 
 @app.post("/record/stop")
 async def record_stop():
-    result = media_service.stop_recording()
+    result = camera_service.stop_recording()
     if not result.get("ok"):
-        raise HTTPException(
-            status_code=400, detail=result.get("error", "Not recording"))
+        raise HTTPException(status_code=400, detail=result.get("error", "Not recording"))
     return JSONResponse(result)
 
 
 @app.get("/alerts/{alert_id}")
 async def get_alert(alert_id: str):
-    alert = media_service.get_alert(alert_id)
+    alert = camera_service.get_alert(alert_id)
     if alert is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     return JSONResponse(alert)
@@ -362,18 +357,40 @@ async def get_alert(alert_id: str):
 @app.patch("/alerts/{alert_id}/status")
 async def update_alert_status(alert_id: str, payload: AlertStatusPayload):
     try:
-        return JSONResponse(media_service.update_alert_status(alert_id, payload.status))
+        return JSONResponse(camera_service.update_alert_status(alert_id, payload.status))
     except KeyError:
-        raise HTTPException(
-            status_code=404, detail="Alert not found") from None
+        raise HTTPException(status_code=404, detail="Alert not found") from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/upload/video")
+async def upload_video(
+    file: UploadFile = File(...),
+    camera_id: int = 2,
+):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No filename provided")
+
+    content = await file.read()
+    try:
+        import asyncio
+
+        result = await asyncio.to_thread(
+            camera_service.save_upload, content, file.filename, camera_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return JSONResponse(result)
 
 
 @app.post("/source/camera/{camera_id}")
 async def source_camera(camera_id: int):
     try:
-        return JSONResponse(media_service.switch_to_camera(camera_id))
+        return JSONResponse(camera_service.switch_to_camera(camera_id))
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
@@ -382,15 +399,15 @@ async def source_camera(camera_id: int):
 
 @app.get("/cameras")
 async def cameras():
-    return JSONResponse({"cameras": media_service.get_cameras()})
+    return JSONResponse({"cameras": camera_service.get_cameras()})
 
 
 @app.get("/cameras/{camera_id}/frame")
 async def camera_frame(camera_id: int, raw: bool = False):
     if raw:
-        jpeg = media_service.get_camera_raw_jpeg(camera_id)
+        jpeg = camera_service.get_camera_raw_jpeg(camera_id)
     else:
-        jpeg = media_service.get_camera_jpeg(camera_id)
+        jpeg = camera_service.get_camera_jpeg(camera_id)
     if jpeg is None:
         return Response(status_code=204)
     return Response(
@@ -398,6 +415,16 @@ async def camera_frame(camera_id: int, raw: bool = False):
         media_type="image/jpeg",
         headers=_NO_CACHE_HEADERS,
     )
+
+
+@app.delete("/cameras/{camera_id}")
+async def delete_camera(camera_id: int):
+    try:
+        return JSONResponse(camera_service.delete_camera_slot(camera_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 class CameraSettingsPayload(BaseModel):
@@ -410,19 +437,81 @@ async def camera_settings(camera_id: int, payload: CameraSettingsPayload):
     try:
         result: dict = {"ok": True, "camera_id": camera_id}
         if payload.ai_enabled is not None:
-            result.update(media_service.set_camera_ai(
-                camera_id, payload.ai_enabled))
+            result.update(camera_service.set_camera_ai(camera_id, payload.ai_enabled))
         if payload.show_boxes is not None:
-            result.update(media_service.set_camera_boxes(
-                camera_id, payload.show_boxes))
+            result.update(camera_service.set_camera_boxes(camera_id, payload.show_boxes))
         return JSONResponse(result)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/source/webcam")
+async def source_webcam():
+    try:
+        return JSONResponse(camera_service.switch_to_webcam())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/source/camera2")
+async def source_camera2():
+    try:
+        return JSONResponse(camera_service.switch_to_camera2())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/source/video/start")
+async def source_video_start():
+    try:
+        return JSONResponse(camera_service.switch_to_camera2())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/source/camera2")
+async def delete_camera2():
+    try:
+        return JSONResponse(camera_service.delete_camera2())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/source/video/pause")
+async def source_video_pause():
+    try:
+        return JSONResponse(camera_service.pause_video())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/source/video/resume")
+async def source_video_resume():
+    try:
+        return JSONResponse(camera_service.resume_video())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/source/video/restart")
+async def source_video_restart():
+    try:
+        return JSONResponse(camera_service.restart_video())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/source/video/stop")
+async def source_video_stop():
+    try:
+        return JSONResponse(camera_service.stop_video())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/frame")
 async def latest_frame():
-    jpeg = media_service.get_jpeg()
+    jpeg = camera_service.get_jpeg()
     if jpeg is None:
         jpeg = _offline_jpeg()
     if jpeg is None:
@@ -435,8 +524,8 @@ async def video_feed():
     def generate():
         import time
 
-        while not media_service.is_stopped():
-            jpeg = media_service.get_jpeg()
+        while not camera_service.is_stopped():
+            jpeg = camera_service.get_jpeg()
             payload = jpeg if jpeg is not None else _offline_jpeg()
             if not payload:
                 time.sleep(0.05)
@@ -459,7 +548,7 @@ async def video_feed():
 
 @app.post("/snapshot")
 async def snapshot(viewport: UploadFile | None = File(None)):
-    status_data = media_service.get_status()
+    status_data = camera_service.get_status()
     active = status_data.get("camera_active")
     playback = status_data.get("playback_state")
     if not active and playback != PLAYBACK_COMPLETE:
@@ -478,7 +567,7 @@ async def snapshot(viewport: UploadFile | None = File(None)):
         return JSONResponse({"ok": True, "filename": filename, "path": str(path), "source": "viewport"})
 
     try:
-        result = media_service.save_snapshot()
+        result = camera_service.save_snapshot()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -514,6 +603,8 @@ if __name__ == "__main__":
 
     logging.getLogger("uvicorn.access").addFilter(_QuietPollingFilter())
 
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
     config = uvicorn.Config(
         "main:app",
         host="127.0.0.1",
@@ -527,7 +618,7 @@ if __name__ == "__main__":
     _uvicorn_handle_exit = server.handle_exit
 
     def handle_exit(sig, frame):
-        media_service.request_stop()
+        camera_service.request_stop()
         _uvicorn_handle_exit(sig, frame)
 
     server.handle_exit = handle_exit

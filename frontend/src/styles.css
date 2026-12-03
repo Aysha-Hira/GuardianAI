@@ -345,6 +345,10 @@
     @apply rounded-lg border border-guardian-border bg-guardian-surface px-4 py-2 text-sm font-medium text-guardian-text transition hover:border-guardian-border hover:bg-guardian-panel-hover active:scale-[0.98];
   }
 
+  .btn-ghost:disabled {
+    @apply cursor-not-allowed border-guardian-border-subtle text-guardian-muted opacity-50;
+  }
+
   .sidebar-shell {
     @apply relative z-30 flex w-60 shrink-0 flex-col border-r border-guardian-border-subtle bg-guardian-surface transition-[width,transform] duration-300 ease-in-out;
     box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.02);

@@ -23,14 +23,8 @@ export interface Invitation {
 export interface InviteResult {
   invitation: Invitation
   emailSent: boolean
-  invitePath: string | null
-}
-
-export interface InviteLookup {
-  email: string
-  name: string | null
-  role: UserRole
-  invitedBy: string | null
+  code: string
+  link: string
 }
 
 export interface LoginInput {
@@ -46,7 +40,7 @@ export interface AuthUser {
   email: string
   name: string
   emailVerified: boolean
-  totpEnabled: boolean
+  mfaEnabled: boolean
   role: UserRole
 }
 
@@ -59,8 +53,9 @@ export interface RoleInfo {
   permissions: string[]
 }
 
-export interface TotpChallenge {
+export interface MfaChallenge {
   ticket: string
-  method: 'totp' | 'totp_setup'
+  sentTo: string
+  devCode: string | null
   remember: boolean
 }

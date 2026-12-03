@@ -179,3 +179,32 @@
   min-width: 9rem;
   justify-content: center;
 }
+
+.team-code-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--color-guardian-border);
+  border-radius: 0.6rem;
+  background: var(--color-guardian-surface);
+}
+
+.team-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.45rem;
+}
+
+.team-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--color-guardian-accent);
+}
+
+.team-code-actions {
+  display: flex;
+  gap: 0.35rem;
+}

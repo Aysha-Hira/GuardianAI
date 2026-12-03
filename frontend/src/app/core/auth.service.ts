@@ -1,221 +1,127 @@
-import { computed, Injectable, signal } from "@angular/core";
-import { setUnauthorizedHandler } from "../shared/services/api";
-import { authApi } from "../shared/services/authApi";
+import { computed, Injectable, signal } from '@angular/core'
+import { setUnauthorizedHandler } from '../shared/services/api'
+import { authApi } from '../shared/services/authApi'
 import {
   clearSession,
   getPendingEmail,
   normalizeEmail,
   purgeLegacyTokens,
   setPendingEmail,
-} from "../shared/services/authStorage";
-import type {
-  AuthUser,
-  LoginInput,
-  SignupInput,
-  TotpChallenge,
-} from "../shared/types/auth";
+} from '../shared/services/authStorage'
+import type { AuthUser, LoginInput, MfaChallenge, SignupInput } from '../shared/types/auth'
 
-@Injectable({ providedIn: "root" })
+@Injectable({ providedIn: 'root' })
 export class AuthService {
-  readonly user = signal<AuthUser | null>(null);
-  readonly pendingEmail = signal<string | null>(null);
-  readonly pendingTotpChallenge = signal<TotpChallenge | null>(null);
-  readonly isAuthenticated = computed(() =>
-    Boolean(this.user()?.emailVerified),
-  );
-  readonly isAdmin = computed(() => this.user()?.role === "admin");
-  readonly roleLabel = computed(() =>
-    this.user()?.role === "admin" ? "Administrator" : "Operator",
-  );
+  readonly user = signal<AuthUser | null>(null)
+  readonly pendingEmail = signal<string | null>(null)
+  readonly isAuthenticated = computed(() => Boolean(this.user()?.emailVerified))
+  readonly isAdmin = computed(() => this.user()?.role === 'admin')
+  readonly roleLabel = computed(() => (this.user()?.role === 'admin' ? 'Administrator' : 'Operator'))
 
   constructor() {
-    setUnauthorizedHandler(() => this.endLocalSession());
+    setUnauthorizedHandler(() => this.endLocalSession())
   }
 
   async bootstrap(): Promise<void> {
-    purgeLegacyTokens();
-    this.pendingEmail.set(getPendingEmail());
+    purgeLegacyTokens()
+    this.pendingEmail.set(getPendingEmail())
     try {
-      await this.loadAuthenticatedUser();
+      this.user.set(await authApi.me())
     } catch {
-      this.endLocalSession();
+      clearSession()
+      this.user.set(null)
     }
   }
 
   private endLocalSession() {
-    clearSession();
-    this.user.set(null);
-    this.pendingEmail.set(null);
-    this.pendingTotpChallenge.set(null);
+    clearSession()
+    this.user.set(null)
+    this.pendingEmail.set(null)
   }
 
-  private setTotpChallenge(challenge: TotpChallenge) {
-    clearSession();
-    this.user.set(null);
-    this.pendingEmail.set(null);
-    this.pendingTotpChallenge.set(challenge);
+  async logout(): Promise<void> {
+    this.endLocalSession()
+    await authApi.logout().catch(() => {})
   }
 
-  private async loadAuthenticatedUser(): Promise<AuthUser> {
-    const user = await authApi.me();
-    if (!user.emailVerified) {
-      throw new Error("Please verify your email before accessing Guardian AI.");
-    }
-    this.user.set(user);
-    return user;
-  }
-
-  logout() {
-    void authApi.logout().catch(() => {});
-    this.endLocalSession();
-  }
-
-  async login(input: LoginInput): Promise<TotpChallenge | null> {
+  async login(input: LoginInput): Promise<MfaChallenge | null> {
     const result = await authApi.login({
       email: input.email,
       password: input.password,
       remember: input.remember !== false,
-    });
-    if (result.challenge) {
-      this.setTotpChallenge(result.challenge);
-      return result.challenge;
-    }
-    this.pendingTotpChallenge.set(null);
-    setPendingEmail(null);
-    this.pendingEmail.set(null);
-    try {
-      await this.loadAuthenticatedUser();
-    } catch (error) {
-      this.endLocalSession();
-      throw error;
-    }
-    return null;
+    })
+    if (result.mfa) return result.mfa
+    setPendingEmail(null)
+    this.pendingEmail.set(null)
+    this.user.set(result.user)
+    return null
   }
 
-  loadTotpSetup() {
-    const challenge = this.pendingTotpChallenge();
-    if (!challenge || challenge.method !== "totp_setup") {
-      throw new Error("There is no Authenticator setup challenge to continue.");
-    }
-    return authApi.setupTotpLogin(challenge.ticket);
+  async completeMfaLogin(challenge: MfaChallenge, code: string) {
+    const { user } = await authApi.loginMfa({ ticket: challenge.ticket, code, remember: challenge.remember })
+    setPendingEmail(null)
+    this.pendingEmail.set(null)
+    this.user.set(user)
   }
 
-  async completeTotpChallenge(code: string): Promise<AuthUser> {
-    const challenge = this.pendingTotpChallenge();
-    if (!challenge)
-      throw new Error(
-        "The Authenticator challenge is no longer available. Sign in again.",
-      );
-
-    let verifiedUser: AuthUser;
-    if (challenge.method === "totp_setup") {
-      verifiedUser = await authApi.enableTotpLogin({
-        ticket: challenge.ticket,
-        code,
-        remember: challenge.remember,
-      });
-    } else {
-      const result = await authApi.loginTotp({
-        ticket: challenge.ticket,
-        code,
-        remember: challenge.remember,
-      });
-      verifiedUser = result.user;
-    }
-
-    this.pendingTotpChallenge.set(null);
-    if (!verifiedUser.totpEnabled) {
-      this.endLocalSession();
-      throw new Error(
-        "Authenticator verification did not establish an enabled account. Sign in again.",
-      );
-    }
-
-    try {
-      return await this.loadAuthenticatedUser();
-    } catch {
-      this.endLocalSession();
-      throw new Error(
-        "Authenticator was verified, but the session could not be confirmed. Sign in again.",
-      );
-    }
+  resendMfaLogin(challenge: MfaChallenge) {
+    return authApi.resendLoginMfa(challenge.ticket)
   }
 
-  sendEmailCode() {
-    const challenge = this.pendingTotpChallenge();
-    if (!challenge)
-      throw new Error("This sign-in is no longer available. Sign in again.");
-    return authApi.sendEmailLoginCode(challenge.ticket);
+  startMfaSetup() {
+    return authApi.mfaSetup()
   }
 
-  async completeEmailChallenge(code: string): Promise<AuthUser> {
-    const challenge = this.pendingTotpChallenge();
-    if (!challenge)
-      throw new Error("This sign-in is no longer available. Sign in again.");
-
-    await authApi.loginEmail({
-      ticket: challenge.ticket,
-      code,
-      remember: challenge.remember,
-    });
-    this.pendingTotpChallenge.set(null);
-
-    try {
-      return await this.loadAuthenticatedUser();
-    } catch {
-      this.endLocalSession();
-      throw new Error(
-        "Code verified, but the session could not be confirmed. Sign in again.",
-      );
-    }
+  async enableMfa(code: string) {
+    this.user.set(await authApi.mfaEnable(code))
   }
 
-  clearTotpChallenge() {
-    this.pendingTotpChallenge.set(null);
+  async disableMfa(password: string) {
+    this.user.set(await authApi.mfaDisable(password))
   }
 
-  async acceptInvitation(input: {
-    token: string;
-    name: string;
-    password: string;
-  }) {
-    const { challenge } = await authApi.acceptInvitation(input);
-    this.setTotpChallenge(challenge);
+  async acceptInvitation(input: { email: string; code: string; name: string; password: string }) {
+    const user = await authApi.acceptInvitation(input)
+    setPendingEmail(null)
+    this.pendingEmail.set(null)
+    this.user.set(user)
   }
 
   async signup(input: SignupInput) {
-    const { verificationCode, email } = await authApi.register(input);
-    setPendingEmail(email);
-    this.pendingEmail.set(normalizeEmail(email));
-    return { demoVerificationCode: verificationCode };
+    const { verificationCode, email } = await authApi.register(input)
+    setPendingEmail(email)
+    this.pendingEmail.set(normalizeEmail(email))
+    return { demoVerificationCode: verificationCode }
   }
 
   async verifyEmail(email: string, code: string) {
-    const { challenge } = await authApi.verifyEmail({ email, code });
-    this.setTotpChallenge(challenge);
+    const { user } = await authApi.verifyEmail({ email, code })
+    setPendingEmail(null)
+    this.pendingEmail.set(null)
+    this.user.set(user)
   }
 
   async resendVerification(email: string) {
-    const { verificationCode } = await authApi.resendVerification(email);
-    setPendingEmail(email);
-    this.pendingEmail.set(normalizeEmail(email));
-    return { demoVerificationCode: verificationCode };
+    const { verificationCode } = await authApi.resendVerification(email)
+    setPendingEmail(email)
+    this.pendingEmail.set(normalizeEmail(email))
+    return { demoVerificationCode: verificationCode }
   }
 
   async forgotPassword(email: string) {
-    const { resetPath } = await authApi.forgotPassword(email);
-    return { demoResetPath: resetPath };
+    const { resetPath } = await authApi.forgotPassword(email)
+    return { demoResetPath: resetPath }
   }
 
   async completePasswordReset(token: string, password: string) {
-    await authApi.resetPassword({ token, password });
+    await authApi.resetPassword({ token, password })
   }
 
   async updateProfile(name: string) {
-    this.user.set(await authApi.updateProfile(name));
+    this.user.set(await authApi.updateProfile(name))
   }
 
   async changePassword(current: string, next: string) {
-    await authApi.changePassword(current, next);
+    await authApi.changePassword(current, next)
   }
 }

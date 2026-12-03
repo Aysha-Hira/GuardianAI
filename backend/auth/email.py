@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import smtplib
 from email.message import EmailMessage
+from urllib.parse import urlencode
 
 from auth.config import (
     APP_PUBLIC_URL,
@@ -91,16 +92,19 @@ def send_signin_code_email(to: str, code: str, *, purpose: str, ttl_minutes: int
     return False
 
 
-def send_invitation_email(to: str, token: str, *, inviter: str, role: str) -> tuple[bool, str]:
-    accept_path = f"/accept-invite?token={token}"
-    accept_url = f"{APP_PUBLIC_URL}{accept_path}"
+def invitation_link(to: str, code: str) -> str:
+    return f"{APP_PUBLIC_URL}/signup?{urlencode({'email': to, 'code': code})}"
+
+
+def send_invitation_email(to: str, code: str, *, inviter: str, role: str) -> bool:
     role_label = "an Administrator" if role == "admin" else "an Operator"
+    accept_url = invitation_link(to, code)
     plain, html = render_invitation_email(
-        accept_url=accept_url, inviter=inviter, role_label=role_label, ttl_hours=INVITE_TTL_HOURS
+        code=code, email=to, accept_url=accept_url, inviter=inviter, role_label=role_label, ttl_hours=INVITE_TTL_HOURS
     )
-    if _send_smtp(to, "You're invited to join Guardian AI", plain, html):
-        return True, accept_path
+    if _send_smtp(to, "Your Guardian AI invite code", plain, html):
+        return True
     logger.warning("[Guardian Auth] Invitation email not sent to %s", to)
     if AUTH_DEV_CODES or not IS_PRODUCTION:
-        print(f"[Guardian Auth] Invitation link for {to}: {accept_url}")
-    return False, accept_path
+        print(f"[Guardian Auth] Invite for {to}: code {code}  link {accept_url}")
+    return False

@@ -1,0 +1,5 @@
+deepface>=0.0.93
+tf-keras>=2.16
+tensorflow>=2.16
+opencv-python>=4.8.0
+numpy>=1.24.0
