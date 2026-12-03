@@ -11,7 +11,6 @@ import { PrivacyPage, TermsPage } from './pages/auth/legal-pages'
 import { LoginPage } from './pages/auth/login'
 import { ResetPasswordPage } from './pages/auth/reset-password'
 import { SignupPage } from './pages/auth/signup'
-import { AcceptInvitePage } from './pages/auth/accept-invite'
 import { VerifyEmailPage } from './pages/auth/verify-email'
 import { CamerasPage } from './pages/cameras'
 import { CctvMapPage } from './pages/cctv-map'
@@ -59,7 +58,6 @@ export const routes: Routes = [
       { path: 'signup', component: SignupPage },
       { path: 'forgot-password', component: ForgotPasswordPage },
       { path: 'reset-password', component: ResetPasswordPage },
-      { path: 'accept-invite', component: AcceptInvitePage },
     ],
   },
 

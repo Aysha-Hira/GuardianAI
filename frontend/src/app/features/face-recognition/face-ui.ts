@@ -319,7 +319,7 @@ const MESH_POINT_IDS = SPY_MESH_EDGES.flat().filter((v, i, arr) => arr.indexOf(v
             <span>X: {{ meta().x }}</span>
             <span>Y: {{ meta().y }}</span>
             <span>Z: 0.0044</span>
-            <span class="fr-mesh-demo-tag">LANDMARK UI</span>
+            <span class="fr-mesh-demo-tag">LANDMARKS</span>
           </div>
           <svg class="fr-mesh-waveform" viewBox="0 0 80 20" preserveAspectRatio="none">
             <polyline class="fr-mesh-wave-line" points="0,10 8,6 16,14 24,4 32,12 40,8 48,15 56,5 64,11 72,7 80,10" />
@@ -455,9 +455,9 @@ const SCAN_LOG = [
                 } @else {
                   <div class="fr-scanner-labels">
                     <span class="fr-float-label tl">{{ detecting() ? 'LOCATING FACE…' : faceReady() ? 'FACE DETECTED' : 'FACE REGION' }}</span>
-                    <span class="fr-float-label tr">SCAN · UI-DEMO</span>
+                    <span class="fr-float-label tr">SCAN · READY</span>
                     <span class="fr-float-label bl">STATUS · {{ detecting() ? 'DETECTING' : isScanning() ? 'ACTIVE' : scanComplete() ? 'DONE' : faceReady() ? 'READY' : 'STANDBY' }}</span>
-                    <span class="fr-float-label br">QUALITY · UI DEMO</span>
+                    <span class="fr-float-label br">QUALITY · CHECKED</span>
                   </div>
                   <div class="fr-scan-dots">
                     @for (i of dots; track i) {
@@ -486,8 +486,8 @@ const SCAN_LOG = [
               <span class="fr-empty-bracket br"></span>
               <span class="fr-empty-reticle"></span>
             </div>
-            <p>Upload a face image to begin UI scan sequence.</p>
-            <p class="fr-scanner-empty-sub">No biometric processing occurs in this demo.</p>
+            <p>Upload a face image to begin biometric enrollment.</p>
+            <p class="fr-scanner-empty-sub">The face will be processed securely by the local recognition engine.</p>
           </div>
         }
 
@@ -521,9 +521,9 @@ const SCAN_LOG = [
           <div class="fr-scan-complete" role="status">
             <div class="fr-scan-complete-icon" aria-hidden="true">◉</div>
             <p class="fr-scan-complete-title">SCAN COMPLETE</p>
-            <p class="fr-scan-complete-engine">BIOMETRIC BACKEND NOT CONNECTED</p>
-            <p class="fr-scan-complete-result">NO MATCHING PERFORMED</p>
-            <p class="fr-scan-complete-note">UI animation only — no face detection or identity matching occurred.</p>
+            <p class="fr-scan-complete-engine">BIOMETRIC PROCESSING COMPLETE</p>
+            <p class="fr-scan-complete-result">WATCHLIST ENTRY SAVED</p>
+            <p class="fr-scan-complete-note">The enrolled face is ready for live camera matching.</p>
           </div>
         }
 

@@ -2,9 +2,9 @@ import type { LegalDoc } from './legal-document'
 
 export const TERMS: LegalDoc = {
   kind: 'terms',
-  contact: { label: 'Questions about these terms?', email: 'legal@guardian-ai.example' },
+  contact: { label: 'Questions about these terms?', email: 'guardianai2027@gmail.com' },
   title: 'Terms & Conditions',
-  updated: '8 September 2026',
+  updated: '26 November 2026',
   intro: 'These terms govern your use of Guardian AI security monitoring software and related services.',
   sections: [
     {
@@ -60,7 +60,7 @@ export const TERMS: LegalDoc = {
       title: '8. Changes & contact',
       paragraphs: [
         'We may update these terms from time to time. Material changes will be communicated via the platform or email where appropriate. Continued use after changes constitutes acceptance.',
-        'Questions about these terms can be sent to legal@guardian-ai.example.',
+        'Questions about these terms can be sent to guardianai2027@gmail.com.',
       ],
     },
   ],
@@ -68,9 +68,9 @@ export const TERMS: LegalDoc = {
 
 export const PRIVACY: LegalDoc = {
   kind: 'privacy',
-  contact: { label: 'Privacy questions or requests?', email: 'privacy@guardian-ai.example' },
+  contact: { label: 'Privacy questions or requests?', email: 'guardianai2027@gmail.com' },
   title: 'Privacy Policy',
-  updated: '18 October 2026',
+  updated: '26 November 2026',
   intro: 'How Guardian AI handles personal and operational data across signup, login, and monitoring workflows.',
   sections: [
     {
@@ -120,14 +120,14 @@ export const PRIVACY: LegalDoc = {
       title: '7. Security',
       paragraphs: [
         'We implement administrative, technical, and organizational measures including encrypted transport, access controls, and audit logging. Sessions use HttpOnly cookies with CSRF protection, and watchlist face photos and face embeddings are encrypted at rest.',
-        'No system is completely secure. Report security concerns to security@guardian-ai.example.',
+        'No system is completely secure. Report security concerns to guardianai2027@gmail.com.',
       ],
     },
     {
       title: '8. Your rights',
       paragraphs: [
         'Depending on your jurisdiction (including UAE PDPL where applicable), you may have rights to access, correct, delete, or restrict processing of your personal data, and to withdraw consent where processing is consent-based.',
-        'Contact privacy@guardian-ai.example to exercise these rights. We will respond within applicable legal timeframes.',
+        'Contact guardianai2027@gmail.com to exercise these rights. We will respond within applicable legal timeframes.',
       ],
     },
     {

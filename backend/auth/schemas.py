@@ -91,7 +91,8 @@ class InviteRequest(BaseModel):
 
 
 class AcceptInviteRequest(BaseModel):
-    token: str = Field(min_length=16, max_length=128)
+    email: EmailStr
+    code: str = Field(min_length=8, max_length=20)
     name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8, max_length=128)
 

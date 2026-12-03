@@ -49,7 +49,7 @@ class ChannelRuntime:
 
     def label(self) -> str:
         if self.channel_id == WALL_WEBCAM_SLOT:
-            return "CCTV 01 — Laptop Camera"
+            return "CCTV 01 — Live Camera"
         name = self.video_filename or "Recording"
         return f"CCTV 0{self.channel_id} — {name}"
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -23,6 +24,9 @@ from zones.restricted_zone import SecurityEvent
 
 logger = logging.getLogger("guardian.alerts")
 _ALERT_FIELDS = {f.name for f in dataclasses.fields(Alert)}
+WATCHLIST_DEDUP_COOLDOWN_SEC = float(
+    os.getenv("GUARDIAN_WATCHLIST_DEDUP_SEC", "120.0")
+)
 
 
 class AlertStore:
@@ -32,6 +36,7 @@ class AlertStore:
         self._alerts: dict[str, Alert] = {}
         self._seq = 0
         self._dedup_keys: set[str] = set()
+        self._watchlist_last_alert_at: dict[tuple[int, str], float] = {}
         self._behavior_last_alert_at: dict[int, float] = {}
         self._load_from_db()
 
@@ -60,6 +65,7 @@ class AlertStore:
             removed = [a.to_dict() for a in self._alerts.values()]
             self._alerts.clear()
             self._dedup_keys.clear()
+            self._watchlist_last_alert_at.clear()
             self._behavior_last_alert_at.clear()
             alerts_db.delete_all_alerts()
             return removed
@@ -68,6 +74,7 @@ class AlertStore:
         with self._lock:
             self._alerts.clear()
             self._dedup_keys.clear()
+            self._watchlist_last_alert_at.clear()
             self._behavior_last_alert_at.clear()
             self._seq = 0
 
@@ -143,6 +150,10 @@ class AlertStore:
                 return None
 
             wall_now = wall_now if wall_now is not None else time.time()
+            identity_key = (cam_id, watchlist_id)
+            last_identity_alert = self._watchlist_last_alert_at.get(identity_key, 0.0)
+            if wall_now - last_identity_alert < WATCHLIST_DEDUP_COOLDOWN_SEC:
+                return None
             alert_id = self._next_id()
             time_label = self._wall_label(wall_now)
             message = (
@@ -200,6 +211,7 @@ class AlertStore:
             )
             self._alerts[alert_id] = alert
             self._dedup_keys.add(dedup)
+            self._watchlist_last_alert_at[identity_key] = wall_now
             self._persist(alert)
             return alert
 

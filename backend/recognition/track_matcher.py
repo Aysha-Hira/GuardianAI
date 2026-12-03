@@ -40,9 +40,11 @@ class TrackIdentityState:
     risk_level: str | None = None
     category: str | None = None
     threshold: float = MATCH_THRESHOLD
+    last_seen: float = 0.0
 
 
 class TrackIdentityMatcher:
+    STATE_RETENTION_SECONDS = 15.0
 
     def __init__(self, *, incidents_dir: Path | None = None) -> None:
         self._lock = threading.Lock()
@@ -145,7 +147,13 @@ class TrackIdentityMatcher:
         }
         with self._lock:
             for key in list(self._states.keys()):
-                if key[0] == cam_id and key not in visible_keys:
+                state = self._states[key]
+                if key in visible_keys:
+                    state.last_seen = now
+                elif (
+                    key[0] == cam_id
+                    and now - state.last_seen > self.STATE_RETENTION_SECONDS
+                ):
                     del self._states[key]
                     self._pending.discard(key)
 
@@ -199,9 +207,11 @@ class TrackIdentityMatcher:
                     camera_id=camera_id,
                     track_id=track_id,
                     last_checked=now,
+                    last_seen=now,
                 )
             else:
                 state.last_checked = now
+                state.last_seen = now
 
         x1, y1, x2, y2 = face_bbox
         pad_x = int((x2 - x1) * 0.08)
@@ -271,6 +281,7 @@ class TrackIdentityMatcher:
                 camera_id=camera_id,
                 track_id=track_id,
                 last_checked=now,
+                last_seen=now,
             )
             if match and match.get("matched"):
                 state.identity = str(match["name"])

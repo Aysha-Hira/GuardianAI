@@ -6,7 +6,6 @@ export type WatchlistCategory =
   | 'general'
   | 'restricted'
   | 'high_priority'
-  | 'test_demo'
 
 export interface FaceImageMeta {
   fileName: string
@@ -79,7 +78,6 @@ export const WATCHLIST_CATEGORY_LABELS: Record<WatchlistCategory, string> = {
   general: 'General Watchlist',
   restricted: 'Restricted Person',
   high_priority: 'High Priority',
-  test_demo: 'Test / Demo Entry',
 }
 
 export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = {

@@ -42,23 +42,20 @@ const VIDEO_TABS: [VideoMode, string][] = [
       @let status = poll.data();
       @let report = status?.report;
       <div class="multicam-lab space-y-6">
-        <div appPageHeader eyebrow="Experiments" heading="Multi-Camera Re-ID Lab"
-          description="Offline cross-camera person linking. Camera 1 (HallWide) processes first, then Camera 2 (HallSeg) matches global identities. Does not affect live monitoring.">
+        <div appPageHeader eyebrow="Experiments" heading="Multi-Camera Re-ID">
           <div class="shrink-0 pt-1">
             <span [class]="'multicam-phase-badge multicam-phase-' + (status?.phase ?? 'idle')">{{ isRunning() ? 'Running' : phaseLabel() }}</span>
           </div>
         </div>
 
         @if (presets().length > 0) {
-          <section appPanel heading="Dataset preset" subtitle="CITIC-MTMC captures — switch to multi-person sessions">
+          <section appPanel heading="Dataset preset">
             <div class="multicam-preset-grid">
               @for (preset of presets(); track preset.id) {
                 @let isActive = status?.active_preset?.preset_id === preset.id;
                 <button type="button" [class]="'multicam-preset-card' + (isActive ? ' is-active' : '')"
                   [disabled]="isRunning() || loadingPreset() !== null" (click)="activatePreset(preset.id)">
                   <span class="multicam-preset-label">{{ preset.label }}</span>
-                  <span class="multicam-preset-hint">{{ preset.people_hint }}</span>
-                  <span class="multicam-preset-desc">{{ preset.description }}</span>
                   @if (loadingPreset() === preset.id) {
                     <span class="multicam-preset-loading">Loading…</span>
                   } @else if (isActive) {
@@ -67,23 +64,16 @@ const VIDEO_TABS: [VideoMode, string][] = [
                 </button>
               }
             </div>
-            <p class="multicam-hint">
-              CITIC hall captures 1–3 are the same room on different days — use
-              <strong class="text-guardian-text">Passage</strong> or
-              <strong class="text-guardian-text">Showroom</strong> for a visually different scene.
-              Upload your own multi-person videos anytime below.
-            </p>
           </section>
         }
 
-        <section appPanel heading="Camera sources" subtitle="Upload two views of the same space — Camera 1 runs first, then Camera 2">
+        <section appPanel heading="Camera sources">
           <div class="multicam-upload-grid">
             @for (s of slots(); track s.slot) {
               <div class="multicam-upload-card">
                 <div class="multicam-upload-card-head">
                   <div>
                     <p class="multicam-upload-title">{{ s.label }}</p>
-                    <p class="multicam-upload-hint">{{ s.hint }}</p>
                   </div>
                   <span [class]="'multicam-upload-badge' + (s.source?.ready ? ' is-ready' : '')">{{ s.source?.ready ? 'Ready' : 'Missing' }}</span>
                 </div>
@@ -94,8 +84,6 @@ const VIDEO_TABS: [VideoMode, string][] = [
                     }
                     <p class="multicam-source-meta">{{ s.source?.original_filename ?? 'video.mp4' }} · {{ formatBytes(s.source?.size_bytes) }}</p>
                   </div>
-                } @else {
-                  <p class="multicam-source-empty">No video uploaded yet.</p>
                 }
                 <input #fileInput type="file" class="sr-only"
                   accept=".mp4,.avi,.mov,video/mp4,video/quicktime,video/x-msvideo,video/*"
@@ -107,10 +95,6 @@ const VIDEO_TABS: [VideoMode, string][] = [
               </div>
             }
           </div>
-          <p class="multicam-hint">
-            MP4, AVI, or MOV · up to 500 MB each. Or use the sample hall dataset via
-            <code class="text-guardian-text">python scripts/download_multicam_dataset.py</code>
-          </p>
         </section>
 
         <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -121,7 +105,7 @@ const VIDEO_TABS: [VideoMode, string][] = [
         </div>
 
         <div class="multicam-lab-grid">
-          <section appPanel heading="Run experiment" subtitle="Sequential processing: Camera 1 → Camera 2">
+          <section appPanel heading="Run experiment">
             <div class="multicam-controls">
               <button type="button" class="btn-primary multicam-run-btn"
                 [disabled]="isRunning() || !status?.dataset_ready" (click)="runExperiment()">
@@ -142,13 +126,9 @@ const VIDEO_TABS: [VideoMode, string][] = [
             @if (message()) {
               <p class="multicam-toast">{{ message() }}</p>
             }
-            <p class="multicam-hint">
-              Finds every person in both videos, then gives the same person the same Global ID on both
-              cameras. A run takes about 4 minutes.
-            </p>
           </section>
 
-          <section appPanel heading="Annotated playback" subtitle="Local # + Global # overlays" [noPadding]="true">
+          <section appPanel heading="Annotated playback" [noPadding]="true">
             <div class="multicam-video-toolbar">
               @for (t of videoTabs; track t[0]) {
                 <button type="button" [class]="'multicam-video-tab' + (videoMode() === t[0] ? ' is-active' : '')"
@@ -169,7 +149,7 @@ const VIDEO_TABS: [VideoMode, string][] = [
           </section>
         </div>
 
-        <section appPanel heading="Cross-camera transitions" subtitle="When the same global ID appears on both cameras">
+        <section appPanel heading="Cross-camera transitions">
           @if (transitions().length === 0) {
             <p class="text-sm text-guardian-muted">{{ isRunning() ? 'Waiting for results…' : 'No transitions logged yet.' }}</p>
           } @else {
@@ -220,8 +200,8 @@ export class MultiCamReIdPage {
     const status = this.poll.data()
     const rev = status?.active_preset?.revision
     return ([
-      { slot: 1 as const, label: 'Camera 1', hint: 'Wide / entry view', source: status?.camera_1 },
-      { slot: 2 as const, label: 'Camera 2', hint: 'Second angle / exit view', source: status?.camera_2 },
+      { slot: 1 as const, label: 'Camera 1', source: status?.camera_1 },
+      { slot: 2 as const, label: 'Camera 2', source: status?.camera_2 },
     ]).map((s) => ({
       ...s,
       src: api.multicamSourceVideoUrl(s.slot),
@@ -285,7 +265,7 @@ export class MultiCamReIdPage {
     this.loadingPreset.set(presetId)
     try {
       const result = await api.activateMulticamPreset(presetId)
-      this.message.set(`Loaded dataset: ${result.label} (${result.people_hint})`)
+      this.message.set(`Loaded dataset: ${result.label}`)
       await this.poll.refresh()
     } catch (err) {
       this.message.set(err instanceof Error ? err.message : 'Failed to load preset')

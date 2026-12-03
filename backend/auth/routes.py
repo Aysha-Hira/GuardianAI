@@ -26,7 +26,7 @@ from auth.database import db_session
 from auth.dependencies import get_current_user
 from auth.models import User
 from auth.rbac import ROLE_ADMIN, ROLE_PERMISSIONS, require_admin
-from auth.email import send_invitation_email
+from auth.email import invitation_link, send_invitation_email
 from auth.security import hash_password
 from auth.config import AUTH_DEV_CODES
 from auth import team as team_service
@@ -277,6 +277,16 @@ async def update_user_role(
     return JSONResponse({"ok": True, "user": _team_member(target)})
 
 
+@router.delete("/users/{user_id}")
+async def remove_user(user_id: str, admin: User = Depends(require_admin), db: Session = Depends(db_session)):
+    target = get_user_by_id(db, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    team_service.remove_member(db, admin=admin, target=target)
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
 if not IS_PRODUCTION:
 
     @router.get("/email-preview/verification", response_class=HTMLResponse)
@@ -318,11 +328,16 @@ async def signup_info(db: Session = Depends(db_session)):
     return JSONResponse(team_service.signup_info(db))
 
 
-def _invite_response(inv, token: str, sent: bool, path: str) -> JSONResponse:
-    body: dict = {"ok": True, "email_sent": sent, "invitation": team_service.invitation_payload(inv)}
-    if not sent or AUTH_DEV_CODES:
-        body["invite_path"] = path
-    return JSONResponse(body)
+def _invite_response(inv, code: str, sent: bool) -> JSONResponse:
+    return JSONResponse(
+        {
+            "ok": True,
+            "email_sent": sent,
+            "code": code,
+            "link": invitation_link(inv.email, code),
+            "invitation": team_service.invitation_payload(inv),
+        }
+    )
 
 
 @router.get("/invitations")
@@ -338,12 +353,12 @@ async def list_invitations(admin: User = Depends(require_admin), db: Session = D
 
 @router.post("/invitations", dependencies=[_limit_resend])
 async def create_invitation(payload: InviteRequest, admin: User = Depends(require_admin), db: Session = Depends(db_session)):
-    inv, token = team_service.create_invitation(
+    inv, code = team_service.create_invitation(
         db, admin=admin, email=normalize_email(str(payload.email)), name=payload.name, role=payload.role
     )
     db.commit()
-    sent, path = send_invitation_email(inv.email, token, inviter=admin.name, role=inv.role)
-    return _invite_response(inv, token, sent, path)
+    sent = send_invitation_email(inv.email, code, inviter=admin.name, role=inv.role)
+    return _invite_response(inv, code, sent)
 
 
 @router.post("/invitations/{invitation_id}/resend", dependencies=[_limit_resend])
@@ -351,10 +366,10 @@ async def resend_invitation(invitation_id: str, admin: User = Depends(require_ad
     inv = db.get(team_service.Invitation, invitation_id)
     if inv is None:
         raise HTTPException(status_code=404, detail="Invitation not found.")
-    token = team_service.refresh_invitation(db, inv)
+    code = team_service.refresh_invitation(db, inv)
     db.commit()
-    sent, path = send_invitation_email(inv.email, token, inviter=admin.name, role=inv.role)
-    return _invite_response(inv, token, sent, path)
+    sent = send_invitation_email(inv.email, code, inviter=admin.name, role=inv.role)
+    return _invite_response(inv, code, sent)
 
 
 @router.delete("/invitations/{invitation_id}")
@@ -367,18 +382,14 @@ async def revoke_invitation(invitation_id: str, admin: User = Depends(require_ad
     return JSONResponse({"ok": True})
 
 
-@router.get("/invitations/lookup", dependencies=[_limit_verify])
-async def lookup_invitation(token: str, db: Session = Depends(db_session)):
-    inv = team_service.find_open_invitation(db, token)
-    return JSONResponse(
-        {"email": inv.email, "name": inv.name, "role": inv.role, "invited_by": inv.invited_by_name}
-    )
-
-
 @router.post("/invitations/accept", dependencies=[_limit_verify])
 async def accept_invitation(payload: AcceptInviteRequest, db: Session = Depends(db_session)):
     user = team_service.accept_invitation(
-        db, token=payload.token, name=payload.name, password_hash=hash_password(payload.password)
+        db,
+        email=normalize_email(str(payload.email)),
+        code=payload.code,
+        name=payload.name,
+        password_hash=hash_password(payload.password),
     )
     db.commit()
     db.refresh(user)

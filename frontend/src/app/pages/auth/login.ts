@@ -82,10 +82,6 @@ import { AuthAlertComponent, AuthDemoBannerComponent } from '../../shared/ui/aut
         <div appAuthAlert variant="error">{{ error() }}</div>
       }
 
-      <div appAuthDemoBanner bannerTitle="Test account">
-        <strong>operator&#64;guardian.ai</strong> / <strong>Guardian1!</strong>
-      </div>
-
       <form class="auth-form" (submit)="onSubmit($event)">
         <label class="auth-field" for="email">
           <span class="auth-field-label">Email</span>

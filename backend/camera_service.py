@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 import threading
 import time
@@ -40,7 +41,22 @@ PLAYBACK_COMPLETE = "complete"
 PLAYBACK_STOPPED = "stopped"
 
 MAX_CONSECUTIVE_FAILURES = 20
-CAMERA_INDICES = (0, 1)
+def _camera_indices() -> tuple[int, ...]:
+    # Windows normally assigns the built-in camera index 0 and external cameras
+    # higher indices. Try all likely USB slots before falling back to index 0.
+    default = "1,2,3,0" if os.name == "nt" else "0,1,2,3"
+    values: list[int] = []
+    for raw in os.getenv("GUARDIAN_CAMERA_PRIORITY", default).split(","):
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            continue
+        if value >= 0 and value not in values:
+            values.append(value)
+    return tuple(values or (0, 1))
+
+
+CAMERA_INDICES = _camera_indices()
 RECONNECT_PAUSE_SEC = 0.8
 RETRY_WHILE_OFFLINE_SEC = 0.75
 
@@ -278,7 +294,8 @@ class MediaService:
                 status.update(
                     {
                         "video_filename": None,
-                        "camera_label": "CCTV 01 — Laptop Camera",
+                        "camera_label": "CCTV 01 — Live Camera",
+                        "camera_device_index": self._camera_index,
                         "source_fps": None,
                         "video_duration": None,
                         "playback_position": None,

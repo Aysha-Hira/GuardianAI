@@ -23,14 +23,8 @@ export interface Invitation {
 export interface InviteResult {
   invitation: Invitation
   emailSent: boolean
-  invitePath: string | null
-}
-
-export interface InviteLookup {
-  email: string
-  name: string | null
-  role: UserRole
-  invitedBy: string | null
+  code: string
+  link: string
 }
 
 export interface LoginInput {

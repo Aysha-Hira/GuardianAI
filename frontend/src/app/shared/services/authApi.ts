@@ -1,7 +1,6 @@
 import type {
   AuthUser,
   Invitation,
-  InviteLookup,
   InviteResult,
   MfaChallenge,
   RoleInfo,
@@ -137,11 +136,12 @@ interface InviteResponse {
   ok: boolean
   email_sent: boolean
   invitation: InvitationResponse
-  invite_path?: string
+  code: string
+  link: string
 }
 
 function mapInviteResult(data: InviteResponse): InviteResult {
-  return { invitation: mapInvitation(data.invitation), emailSent: data.email_sent, invitePath: data.invite_path ?? null }
+  return { invitation: mapInvitation(data.invitation), emailSent: data.email_sent, code: data.code, link: data.link }
 }
 
 export const authApi = {
@@ -286,18 +286,13 @@ export const authApi = {
       await authRequest<InviteResponse>(`/auth/invitations/${encodeURIComponent(id)}/resend`, { method: 'POST' }),
     ),
 
+  removeUser: (id: string) =>
+    authRequest<{ ok: boolean }>(`/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   revokeInvitation: (id: string) =>
     authRequest<{ ok: boolean }>(`/auth/invitations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  lookupInvitation: async (token: string): Promise<InviteLookup> => {
-    const data = await authRequest<{ email: string; name: string | null; role: string; invited_by: string | null }>(
-      `/auth/invitations/lookup?token=${encodeURIComponent(token)}`,
-      { method: 'GET' },
-    )
-    return { email: data.email, name: data.name, role: data.role === 'admin' ? 'admin' : 'operator', invitedBy: data.invited_by }
-  },
-
-  acceptInvitation: async (input: { token: string; name: string; password: string }) => {
+  acceptInvitation: async (input: { email: string; code: string; name: string; password: string }) => {
     const data = await authRequest<SessionResponse>('/auth/invitations/accept', {
       method: 'POST',
       body: JSON.stringify(input),

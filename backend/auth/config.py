@@ -55,7 +55,7 @@ AUTH_DEV_CODES = os.getenv("GUARDIAN_AUTH_DEV_CODES", _default_dev_codes) == "1"
 
 AUTH_REQUIRED = os.getenv("GUARDIAN_AUTH_REQUIRED", "1") == "1"
 
-SEED_TEST_USER = os.getenv("GUARDIAN_SEED_TEST_USER", "0" if IS_PRODUCTION else "1") == "1"
+SEED_TEST_USER = os.getenv("GUARDIAN_SEED_TEST_USER", "0") == "1"
 SEED_TEST_EMAIL = os.getenv("GUARDIAN_SEED_TEST_EMAIL", "operator@guardian.ai")
 SEED_TEST_PASSWORD = os.getenv("GUARDIAN_SEED_TEST_PASSWORD", "Guardian1!")
 SEED_TEST_NAME = os.getenv("GUARDIAN_SEED_TEST_NAME", "Test Operator")

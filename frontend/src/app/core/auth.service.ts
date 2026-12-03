@@ -39,9 +39,9 @@ export class AuthService {
     this.pendingEmail.set(null)
   }
 
-  logout() {
-    void authApi.logout().catch(() => {})
+  async logout(): Promise<void> {
     this.endLocalSession()
+    await authApi.logout().catch(() => {})
   }
 
   async login(input: LoginInput): Promise<MfaChallenge | null> {
@@ -80,7 +80,7 @@ export class AuthService {
     this.user.set(await authApi.mfaDisable(password))
   }
 
-  async acceptInvitation(input: { token: string; name: string; password: string }) {
+  async acceptInvitation(input: { email: string; code: string; name: string; password: string }) {
     const user = await authApi.acceptInvitation(input)
     setPendingEmail(null)
     this.pendingEmail.set(null)
