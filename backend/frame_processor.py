@@ -54,6 +54,7 @@ class FrameProcessor:
         self._last_summaries: list[dict[str, Any]] = []
         self._warned_no_model = False
         self._vehicle_tracker = None
+
     # ------------------------------------------------------------------ setup
 
     def set_model(self, model) -> None:
@@ -124,7 +125,7 @@ class FrameProcessor:
                 self._warned_no_model = True
             return ProcessResult(annotated=frame.copy())
 
-        frame_h, frame_w = frame.shape[:2]
+        frame_height, frame_width = frame.shape[:2]
         try:
             detections = detect_objects(
                 self._model, frame, imgsz=LITE_IMGSZ if lite else None
@@ -134,28 +135,30 @@ class FrameProcessor:
                 "YOLO inference failed on channel %s", self.channel_id)
             detections = []
 
-        person_dets = [d for d in detections if d[5] == "person"]
-        vehicle_dets = [d for d in detections if d[5] != "person"]
+        person_detections = [d for d in detections if d[5] == "person"]
+        vehicle_detections = [d for d in detections if d[5] != "person"]
 
         tracks = list(self._person_tracker.update(
-            frame, person_dets, timestamp=now))
+            frame, person_detections, timestamp=now))
         summaries = list(self._person_tracker.get_track_summaries(tracks))
         if self._vehicle_tracker is not None:
-            v_tracks = list(self._vehicle_tracker.update(
-                frame, vehicle_dets, timestamp=now))
-            summaries += self._vehicle_tracker.get_track_summaries(v_tracks)
-            tracks += v_tracks
+            vehicle_tracks = list(self._vehicle_tracker.update(
+                frame, vehicle_detections, timestamp=now))
+            summaries += self._vehicle_tracker.get_track_summaries(
+                vehicle_tracks)
+            tracks += vehicle_tracks
 
         events: list[SecurityEvent] = []
         if not self._zones_editing:
-            events = self._zones.update_tracks(tracks, frame_w, frame_h, now)
+            events = self._zones.update_tracks(
+                tracks, frame_width, frame_height, now)
             # zone state changed on the track objects; refresh summaries with it
             summaries = list(self._person_tracker.get_track_summaries(
-                [t for t in tracks if t.class_name == "person"]
+                [track for track in tracks if track.class_name == "person"]
             ))
             if self._vehicle_tracker is not None:
                 summaries += self._vehicle_tracker.get_track_summaries(
-                    [t for t in tracks if t.class_name != "person"]
+                    [track for track in tracks if track.class_name != "person"]
                 )
 
         self._last_tracks = tracks
@@ -189,15 +192,19 @@ class FrameProcessor:
         self._draw_zones(annotated)
         if draw_boxes:
             self._draw_tracks(annotated, tracks, preview)
-        people = sum(1 for t in tracks if t.class_name ==
-                     "person" and not t.coasting)
-        vehicles = sum(1 for t in tracks if t.class_name !=
-                       "person" and not t.coasting)
+        person_count = sum(
+            1 for track in tracks
+            if track.class_name == "person" and not track.coasting
+        )
+        vehicle_count = sum(
+            1 for track in tracks
+            if track.class_name != "person" and not track.coasting
+        )
         return ProcessResult(
             annotated=annotated,
             tracks=tracks,
-            people_count=people,
-            vehicle_count=vehicles,
+            people_count=person_count,
+            vehicle_count=vehicle_count,
             active_track_count=len(tracks),
             track_summaries=summaries,
             zone_events=events,
@@ -205,53 +212,58 @@ class FrameProcessor:
             display_scale=1.0,
         )
 
-    def _draw_zones(self, img: np.ndarray) -> None:
+    def _draw_zones(self, image: np.ndarray) -> None:
         zones = self._zones.get_zones()
         if not zones:
             return
-        h, w = img.shape[:2]
-        overlay = img.copy()
-        for raw in zones:
-            x1, y1, x2, y2 = NormalizedZone.from_dict(raw).pixel_rect(w, h)
-            cv2.rectangle(overlay, (x1, y1), (x2, y2), COLOR_ZONE, -1)
-        cv2.addWeighted(overlay, 0.15, img, 0.85, 0, dst=img)
-        for raw in zones:
-            x1, y1, x2, y2 = NormalizedZone.from_dict(raw).pixel_rect(w, h)
-            cv2.rectangle(img, (x1, y1), (x2, y2), COLOR_ZONE, 2)
+        height, width = image.shape[:2]
+        overlay = image.copy()
+        for zone_dict in zones:
+            left, top, right, bottom = NormalizedZone.from_dict(
+                zone_dict).pixel_rect(width, height)
+            cv2.rectangle(overlay, (left, top),
+                          (right, bottom), COLOR_ZONE, -1)
+        cv2.addWeighted(overlay, 0.15, image, 0.85, 0, dst=image)
+        for zone_dict in zones:
+            left, top, right, bottom = NormalizedZone.from_dict(
+                zone_dict).pixel_rect(width, height)
+            cv2.rectangle(image, (left, top), (right, bottom), COLOR_ZONE, 2)
 
-    def _draw_tracks(self, img: np.ndarray, tracks: list[TrackResult], preview: bool) -> None:
-        thickness = 1 if preview else 2
-        for t in tracks:
-            x1, y1, x2, y2 = t.bbox
-            if t.class_name != "person":
+    def _draw_tracks(self, image: np.ndarray, tracks: list[TrackResult], preview: bool) -> None:
+        line_thickness = 1 if preview else 2
+        for track in tracks:
+            left, top, right, bottom = track.bbox
+            if track.class_name != "person":
                 color = COLOR_VEHICLE
-            elif t.loitering_detected:
+            elif track.loitering_detected:
                 color = COLOR_LOITERING
-            elif t.in_zone:
+            elif track.in_zone:
                 color = COLOR_IN_ZONE
             else:
                 color = COLOR_NORMAL
-            cv2.rectangle(img, (x1, y1), (x2, y2), color, thickness)
-            if self._person_tracker.show_trails and len(t.trail) > 1:
+            cv2.rectangle(image, (left, top), (right, bottom),
+                          color, line_thickness)
+            if self._person_tracker.show_trails and len(track.trail) > 1:
                 cv2.polylines(
-                    img, [np.array(t.trail, dtype=np.int32)], False, color, 1)
+                    image, [np.array(track.trail, dtype=np.int32)], False, color, 1)
             if preview:
                 cv2.putText(
-                    img, f"#{t.track_id}", (x1 + 2, max(12, y1 - 4)),
+                    image, f"#{track.track_id}", (left + 2, max(12, top - 4)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA,
                 )
                 continue
-            label = f"ID {t.track_id}"
-            if t.loitering_detected:
+            label = f"ID {track.track_id}"
+            if track.loitering_detected:
                 label += " LOITERING"
-            elif t.in_zone:
-                label += f" {t.inside_zone_duration:.0f}s"
-            (tw, th), _ = cv2.getTextSize(
+            elif track.in_zone:
+                label += f" {track.inside_zone_duration:.0f}s"
+            (text_width, text_height), baseline = cv2.getTextSize(
                 label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-            top = max(0, y1 - th - 6)
-            cv2.rectangle(img, (x1, top), (x1 + tw +
-                          6, top + th + 6), color, -1)
+            label_top = max(0, top - text_height - 6)
+            cv2.rectangle(
+                image, (left, label_top),
+                (left + text_width + 6, label_top + text_height + 6), color, -1)
             cv2.putText(
-                img, label, (x1 + 3, top + th + 1),
+                image, label, (left + 3, label_top + text_height + 1),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA,
             )

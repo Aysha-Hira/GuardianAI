@@ -24,7 +24,7 @@ JPEG_QUALITY = 82
 # Class ids. In COCO and in the CrowdHuman fine-tune (0 = person, 1 = head) person is 0.
 PERSON_CLASS_ID = 0
 
-YOLO_CONF = float(os.getenv("GUARDIAN_YOLO_CONF", "0.35"))
+YOLO_CONF = float(os.getenv("GUARDIAN_YOLO_CONF", "0.396"))
 YOLO_IMGSZ = int(os.getenv("GUARDIAN_YOLO_IMGSZ", "640"))
 USE_CLAHE = os.getenv("GUARDIAN_USE_CLAHE", "0") == "1"
 HEAD_CLASS_ID = int(os.getenv("GUARDIAN_HEAD_CLASS", "1"))
@@ -47,7 +47,7 @@ def yolo_inference_device() -> str:
 
 def load_model() -> YOLO:
     """Load YOLO once and move it to the best available device."""
-    return YOLO("models/yolo11m_crowdhuman.pt")
+    return YOLO("./models/yolo11m_crowdhuman.pt")
 
 
 def preprocess_for_detection(frame: np.ndarray) -> np.ndarray:
@@ -75,45 +75,51 @@ def detect_objects(model, frame, *, conf=None, imgsz=None):
         if result.boxes is None:
             continue
         for box in result.boxes:
-            x1, y1, x2, y2 = (int(v) for v in box.xyxy[0].tolist())
-            cls_id = int(box.cls[0])
-            det = (x1, y1, x2, y2, float(box.conf[0]), "person")
-            (bodies if cls_id == BODY_CLASS_ID else heads).append(det)
+            left, top, right, bottom = (int(coord)
+                                        for coord in box.xyxy[0].tolist())
+            class_id = int(box.cls[0])
+            detection = (left, top, right, bottom,
+                         float(box.conf[0]), "person")
+            (bodies if class_id == BODY_CLASS_ID else heads).append(detection)
 
     # ---- everything below runs once, after all boxes are collected ----
-    h_, w_ = frame.shape[:2]
+    frame_height, frame_width = frame.shape[:2]
     orphan_heads = [
-        estimate_body_bbox_from_head(h, w_, h_)
-        for h in heads
-        if not any(is_head_associated_with_body(h, b) for b in bodies)
+        estimate_body_bbox_from_head(head, frame_width, frame_height)
+        for head in heads
+        if not any(is_head_associated_with_body(head, body) for body in bodies)
     ]
     return bodies + orphan_heads
 
 
-def estimate_body_bbox_from_head(h, frame_w, frame_h):
-    x1, y1, x2, y2, conf, label = h
-    hw, hh = x2 - x1, y2 - y1
-    cx = (x1 + x2) // 2
-    bw = int(hw * 2.2)
+def estimate_body_bbox_from_head(head, frame_width, frame_height):
+    left, top, right, bottom, confidence, label = head
+    head_width, head_height = right - left, bottom - top
+    center_x = (left + right) // 2
+    body_width = int(head_width * 2.2)
     return (
-        max(0, cx - bw // 2),
-        max(0, y1),
-        min(frame_w - 1, cx + bw // 2),
-        min(frame_h - 1, y1 + int(hh * 7)),
-        conf * 0.8,  # lower confidence since the body is estimated
+        max(0, center_x - body_width // 2),
+        max(0, top),
+        min(frame_width - 1, center_x + body_width // 2),
+        min(frame_height - 1, top + int(head_height * 7)),
+        confidence * 0.8,  # lower confidence since the body is estimated
         label,
     )
 
 
-def is_head_associated_with_body(h, b):
-    cx, cy = (h[0] + h[2]) / 2, (h[1] + h[3]) / 2
-    bh = b[3] - b[1]
-    hh = h[3] - h[1]
-    in_x = b[0] <= cx <= b[2]
-    in_top = b[1] - 0.1 * bh <= cy <= b[1] + 0.35 * bh  # top third of body
-    # head much smaller than body
-    size_ok = hh <= 0.4 * bh
-    return in_x and in_top and size_ok
+def is_head_associated_with_body(head, body):
+    head_center_x = (head[0] + head[2]) / 2
+    head_center_y = (head[1] + head[3]) / 2
+    body_height = body[3] - body[1]
+    head_height = head[3] - head[1]
+    is_within_body_width = body[0] <= head_center_x <= body[2]
+    is_in_top_of_body = (
+        body[1] - 0.1 * body_height <= head_center_y <= body[1] +
+        0.35 * body_height
+    )  # top third of body
+    is_small_enough = head_height <= 0.4 * \
+        body_height  # head much smaller than body
+    return is_within_body_width and is_in_top_of_body and is_small_enough
 
 
 def open_webcam(
@@ -129,17 +135,17 @@ def open_webcam(
     else:
         backends = (cv2.CAP_ANY,)
     for backend in backends:
-        cap = cv2.VideoCapture(index, backend)
-        if not cap.isOpened():
-            cap.release()
+        capture = cv2.VideoCapture(index, backend)
+        if not capture.isOpened():
+            capture.release()
             continue
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        ok, _ = cap.read()
-        if ok:
-            return cap
-        cap.release()
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        frame_read_ok, _ = capture.read()
+        if frame_read_ok:
+            return capture
+        capture.release()
     raise RuntimeError(f"Could not open camera index {index}")
 
 
@@ -155,7 +161,7 @@ def open_rtsp_camera(
     """Open an EZVIZ RTSP camera and confirm it returns a frame."""
     url = f"rtsp://admin:{quote(code, safe='')}@{ip}:554/{stream}"
 
-    cap = cv2.VideoCapture(
+    capture = cv2.VideoCapture(
         url,
         cv2.CAP_FFMPEG,
         [
@@ -164,52 +170,56 @@ def open_rtsp_camera(
         ],
     )
 
-    if not cap.isOpened():
-        cap.release()
+    if not capture.isOpened():
+        capture.release()
         raise RuntimeError(f"Could not connect to RTSP camera: {ip}")
 
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-    ok, _ = cap.read()
-    if not ok:
-        cap.release()
+    frame_read_ok, _ = capture.read()
+    if not frame_read_ok:
+        capture.release()
         raise RuntimeError(
             f"RTSP camera connected but returned no frames: {ip}")
 
-    return cap
+    return capture
 # --------------------------------------------------------------------------- boxes
 
 
-def bbox_iou(a: Sequence[float], b: Sequence[float]) -> float:
-    """Intersection-over-union of two (x1, y1, x2, y2) boxes."""
-    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
-    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
+def bbox_iou(box_a: Sequence[float], box_b: Sequence[float]) -> float:
+    """Intersection-over-union of two (left, top, right, bottom) boxes."""
+    inter_left, inter_top = max(box_a[0], box_b[0]), max(box_a[1], box_b[1])
+    inter_right, inter_bottom = min(
+        box_a[2], box_b[2]), min(box_a[3], box_b[3])
+    inter_width = max(0.0, inter_right - inter_left)
+    inter_height = max(0.0, inter_bottom - inter_top)
+    intersection = inter_width * inter_height
+    if intersection <= 0:
         return 0.0
-    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
-    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-    union = area_a + area_b - inter
-    return inter / union if union > 0 else 0.0
+    area_a = max(0.0, box_a[2] - box_a[0]) * max(0.0, box_a[3] - box_a[1])
+    area_b = max(0.0, box_b[2] - box_b[0]) * max(0.0, box_b[3] - box_b[1])
+    union = area_a + area_b - intersection
+    return intersection / union if union > 0 else 0.0
 
 
 def is_plausible_person_box(
-    x1: int, y1: int, x2: int, y2: int, frame_w: int, frame_h: int, conf: float = 1.0
+    left: int, top: int, right: int, bottom: int,
+    frame_width: int, frame_height: int, confidence: float = 1.0
 ) -> bool:
     """Reject boxes that are too small, too thin/wide or too low-confidence to be a person."""
-    w, h = x2 - x1, y2 - y1
-    if w <= 0 or h <= 0 or frame_w <= 0 or frame_h <= 0:
+    box_width, box_height = right - left, bottom - top
+    if box_width <= 0 or box_height <= 0 or frame_width <= 0 or frame_height <= 0:
         return False
-    if conf < 0.2:
+    if confidence < 0.2:
         return False
-    if h / frame_h < 0.04 or (w * h) / (frame_w * frame_h) < 0.0008:
+    if (box_height / frame_height < 0.04
+            or (box_width * box_height) / (frame_width * frame_height) < 0.0008):
         return False
-    if h < 24 or w < 10:
+    if box_height < 24 or box_width < 10:
         return False
-    aspect = h / max(w, 1)
+    aspect_ratio = box_height / max(box_width, 1)
     if (
-        aspect < 0.7 or aspect > 6.5
+        aspect_ratio < 0.7 or aspect_ratio > 6.5
     ):  # people sitting can be wider than tall; keep a margin
         return False
     return True
@@ -220,24 +230,24 @@ def scale_tracks_for_display(tracks: Sequence[Any], scale: float) -> list[Any]:
     if not tracks or abs(scale - 1.0) < 1e-6:
         return list(tracks)
 
-    def pt(p: tuple[int, int]) -> tuple[int, int]:
-        return int(p[0] * scale), int(p[1] * scale)
+    def scale_point(point: tuple[int, int]) -> tuple[int, int]:
+        return int(point[0] * scale), int(point[1] * scale)
 
-    scaled = []
-    for t in tracks:
-        x1, y1, x2, y2 = t.bbox
-        scaled.append(
+    scaled_tracks = []
+    for track in tracks:
+        left, top, right, bottom = track.bbox
+        scaled_tracks.append(
             dataclasses.replace(
-                t,
+                track,
                 bbox=(
-                    int(x1 * scale),
-                    int(y1 * scale),
-                    int(x2 * scale),
-                    int(y2 * scale),
+                    int(left * scale),
+                    int(top * scale),
+                    int(right * scale),
+                    int(bottom * scale),
                 ),
-                center=pt(t.center),
-                bottom_center=pt(t.bottom_center),
-                trail=[pt(p) for p in t.trail],
+                center=scale_point(track.center),
+                bottom_center=scale_point(track.bottom_center),
+                trail=[scale_point(point) for point in track.trail],
             )
         )
-    return scaled
+    return scaled_tracks
